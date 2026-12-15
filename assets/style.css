@@ -446,6 +446,9 @@ textarea { resize: vertical; min-height: 56px; }
 .kv { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; }
 .kv .k { color: var(--ink2); }
 
+a { color: var(--acc-ink); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
 /* ---------- 紧凑悬浮卡 ---------- */
 body.compact { background: var(--bg); }
 body.compact .topbar { display: none; }
