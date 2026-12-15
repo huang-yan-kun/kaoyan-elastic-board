@@ -10,6 +10,10 @@
   let planWid = KB.weekId(KB.today());
   let logTab = 'time';
   let toastTimer = null;
+  let banner = null;
+  let aiDraft = '';
+  let streaming = false;
+  let streamText = '';
 
   function toast(msg) {
     const el = $('#toast');
@@ -434,6 +438,104 @@
     );
   }
 
+  /* ---------- 助手 ---------- */
+  function fmtText(s) {
+    return esc(s).replace(/\n/g, '<br>');
+  }
+  function stripActions(s) {
+    return String(s || '').replace(/```json[\s\S]*?```/g, '').replace(/```[\s\S]*?```/g, '').trim();
+  }
+
+  function aiHTML() {
+    const msgs = KB.ai.messages();
+    const api = KB.ai.cfg();
+    const hasKey = !!KB.ai.key();
+    let chat = msgs.length
+      ? ''
+      : '<div class="muted" style="padding:8px 0 4px">还没有对话。可以直接问，也可以先把上下文复制给 dsh。</div>';
+    chat += msgs
+      .map((m, i) => {
+        if (m.role === 'user') return '<div class="msg user"><div class="bubble">' + fmtText(m.content) + '</div></div>';
+        const acts = KB.ai.parseActions(m.content);
+        let actHTML = '';
+        if (acts.length) {
+          actHTML =
+            '<div class="apply-box">' +
+            acts.map((a) => '<div class="apply-line">· ' + esc(KB.ai.describe(a)) + '</div>').join('') +
+            (m.applied
+              ? '<div class="muted">已应用</div>'
+              : '<button class="mini primary" data-act="apply-actions" data-i="' + i + '">应用这 ' + acts.length + ' 项改动</button>') +
+            '</div>';
+        }
+        return '<div class="msg ai"><div class="bubble">' + fmtText(stripActions(m.content)) + '</div>' + actHTML + '</div>';
+      })
+      .join('');
+    if (streaming) {
+      chat +=
+        '<div class="msg ai"><div class="bubble" id="streaming">' +
+        (streamText ? fmtText(stripActions(streamText)) : '<span class="muted">…</span>') +
+        '</div></div>';
+    }
+    return (
+      '<section class="card">' +
+      '<div class="card-head"><div class="card-title">AI 助手</div>' +
+      '<div class="card-side">' + (hasKey ? esc(api.model) : '未配置 Key') + '</div></div>' +
+      '<div class="chat">' + chat + '</div>' +
+      '<div class="quick">' +
+      ['今天状态差，帮我砍到最低', '分析一下这周', '下周怎么排', '有道题卡住了']
+        .map((q) => '<button class="chip" data-act="ai-quick" data-q="' + esc(q) + '">' + q + '</button>')
+        .join('') +
+      '</div>' +
+      '<div class="chat-input"><textarea id="ai-input" rows="2" placeholder="' +
+      (hasKey ? '说说现在的情况，或者让它帮你改计划…' : '还没填 API Key，可以先用下面「复制上下文给 dsh」') +
+      '">' + esc(aiDraft) + '</textarea>' +
+      '<button class="primary" data-act="ai-send"' + (streaming ? ' disabled' : '') + '>发送</button></div>' +
+      '<div class="today-actions">' +
+      '<button class="mini" data-act="copy-context">复制上下文给 dsh</button>' +
+      '<button class="mini" data-act="ai-clear">清空对话</button>' +
+      '</div></section>'
+    );
+  }
+
+  async function aiSend(prefill) {
+    if (streaming) return;
+    const text = (prefill != null ? prefill : aiDraft).trim();
+    if (!text) return;
+    aiDraft = '';
+    streaming = true;
+    streamText = '';
+    render();
+    const res = await KB.ai.send(text, (acc) => {
+      streamText = acc;
+      const el = $('#streaming');
+      if (el) el.innerHTML = fmtText(stripActions(acc));
+      window.scrollTo({ top: document.body.scrollHeight });
+    });
+    streaming = false;
+    streamText = '';
+    render();
+    if (!res.ok) toast(res.error);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => toast('已复制'));
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('已复制');
+    return Promise.resolve();
+  }
+
+  function copyContext() {
+    const head = '我在用弹性看板记录考研学习，下面是我的当前状态。请基于这些内容给我建议，必要时调整我的周计划。\n\n';
+    copyText(head + KB.ai.context());
+  }
+
   /* ---------- 设置 ---------- */
   function settingsHTML() {
     const st = KB.state();
@@ -482,6 +584,32 @@
       '</div></section>' +
 
       '<section class="card">' +
+      '<div class="card-head"><div class="card-title">AI 助手</div>' +
+      '<div class="card-side">' + (KB.ai.key() ? '已配置' : '未配置') + '</div></div>' +
+      '<div class="muted">填一个 OpenAI 兼容接口就能直接在这里聊。Key 只存在本机浏览器，不进 memory 导出、不进 Gist、不进仓库。</div>' +
+      '<div class="field" style="margin-top:10px"><label>接口地址</label><input id="ai-url" value="' + esc(KB.ai.cfg().baseURL) + '" placeholder="https://api.deepseek.com/v1"></div>' +
+      '<div class="form-row" style="margin-top:8px"><div class="field"><label>模型</label><input id="ai-model" value="' + esc(KB.ai.cfg().model) + '" placeholder="deepseek-chat"></div>' +
+      '<div class="field"><label>API Key</label><input id="ai-key" type="password" value="' + esc(KB.ai.key()) + '" placeholder="sk-..."></div></div>' +
+      '<div class="today-actions">' +
+      '<button data-act="ai-save">保存</button>' +
+      '<button data-act="ai-test">测试连接</button>' +
+      '<button data-act="ai-clear">清空对话</button>' +
+      '</div></section>' +
+
+      '<section class="card">' +
+      '<div class="card-head"><div class="card-title">提醒</div>' +
+      '<div class="card-side">' + (KB.remind.cfg().enabled ? '已开启 ' + KB.remind.cfg().time : '未开启') + '</div></div>' +
+      '<div class="muted">到点只在「今天还什么都没做」时提一句，做完或休息日不打扰。页面开着才生效。</div>' +
+      '<div class="form-row" style="margin-top:10px"><div class="field"><label>提醒时间</label><input id="rm-time" type="time" value="' + esc(KB.remind.cfg().time) + '"></div>' +
+      '<div class="field"><label>系统通知</label><input value="' + esc(({ granted: '已允许', denied: '已拒绝', default: '未允许', unsupported: '不支持' })[KB.remind.permission()] || KB.remind.permission()) + '" disabled></div></div>' +
+      '<div class="today-actions">' +
+      '<button data-act="remind-save">保存提醒</button>' +
+      '<button data-act="remind-off">关闭提醒</button>' +
+      '<button data-act="remind-perm">允许系统通知</button>' +
+      '<button data-act="remind-test">测试一条</button>' +
+      '</div></section>' +
+
+      '<section class="card">' +
       '<div class="card-head"><div class="card-title">数据</div></div>' +
       '<div class="today-actions">' +
       '<button data-act="export-json">导出数据 JSON</button>' +
@@ -494,6 +622,24 @@
     );
   }
 
+  function tabsHTML() {
+    return (
+      '<div class="tabs-wrap"><div class="tabbar">' +
+      [['board', '看板'], ['plan', '计划'], ['log', '记录'], ['ai', '助手'], ['settings', '设置']]
+        .map((x) => '<button class="tab' + (route === x[0] ? ' on' : '') + '" data-act="tab" data-tab="' + x[0] + '">' + x[1] + '</button>')
+        .join('') +
+      '</div></div>'
+    );
+  }
+
+  function bannerHTML() {
+    return (
+      '<div class="restart" style="border-style:solid"><div class="txt">' + esc(banner) + '</div>' +
+      '<div style="display:flex;gap:8px"><button class="mini" data-act="ai-tab">问助手</button>' +
+      '<button class="ghost mini" data-act="dismiss-banner">知道了</button></div></div>'
+    );
+  }
+
   /* ---------- 主渲染 ---------- */
   function render() {
     const view = $('#view');
@@ -503,37 +649,27 @@
     if (isCompact()) {
       html = compactHTML();
     } else {
+      html += tabsHTML();
+      if (banner) html += bannerHTML();
       if (route === 'board') {
         const gap = KB.gapDays();
         const ds = KB.dayState(today(), false);
         if (gap !== null && gap >= 2 && !ds.dismissRestart && mode !== 'rest') html += restartHTML(gap);
         html +=
-          '<div class="tabs-wrap">' +
-          '<div class="tabbar">' +
-          [['board', '看板'], ['plan', '计划'], ['log', '记录'], ['settings', '设置']]
-            .map((x) => '<button class="tab' + (route === x[0] ? ' on' : '') + '" data-act="tab" data-tab="' + x[0] + '">' + x[1] + '</button>')
-            .join('') +
-          '</div></div>' +
           modesHTML(mode) +
           stageHTML(KB.activeStage()) +
           weekCardHTML(KB.weekId(today()), KB.weekRange(KB.weekId(today())), KB.getWeek(KB.weekId(today()), false)) +
           todayHTML(mode) +
           minHTML(ds, mode);
-      } else {
-        html +=
-          '<div class="tabs-wrap"><div class="tabbar">' +
-          [['board', '看板'], ['plan', '计划'], ['log', '记录'], ['settings', '设置']]
-            .map((x) => '<button class="tab' + (route === x[0] ? ' on' : '') + '" data-act="tab" data-tab="' + x[0] + '">' + x[1] + '</button>')
-            .join('') +
-          '</div></div>';
-        if (route === 'plan') html += planHTML();
-        else if (route === 'log') html += logHTML();
-        else if (route === 'settings') html += settingsHTML();
-      }
+      } else if (route === 'plan') html += planHTML();
+      else if (route === 'log') html += logHTML();
+      else if (route === 'ai') html += aiHTML();
+      else if (route === 'settings') html += settingsHTML();
     }
     view.innerHTML = html;
     renderDock();
     renderTop();
+    if (route === 'ai' && !isCompact()) window.scrollTo({ top: document.body.scrollHeight });
   }
 
   function renderTop() {
@@ -896,8 +1032,94 @@
       case 'gist-pull':
         if (KB.sync) KB.sync.pullUI();
         break;
+      case 'ai-send':
+        aiSend();
+        break;
+      case 'ai-quick':
+        aiDraft = target.getAttribute('data-q') || '';
+        aiSend(aiDraft);
+        break;
+      case 'ai-tab':
+        route = 'ai';
+        render();
+        break;
+      case 'ai-clear':
+        KB.ai.clearMessages();
+        render();
+        toast('对话已清空');
+        break;
+      case 'copy-context':
+        copyContext();
+        break;
+      case 'apply-actions': {
+        const idx = Number(target.getAttribute('data-i'));
+        const list = KB.ai.messages();
+        const msg = list[idx];
+        if (!msg) break;
+        const n = KB.ai.applyActions(KB.ai.parseActions(msg.content));
+        msg.applied = true;
+        KB.save();
+        render();
+        toast(n ? '已应用 ' + n + ' 项改动' : '没有可应用的改动');
+        break;
+      }
+      case 'dismiss-banner':
+        banner = null;
+        render();
+        break;
+      case 'ai-save':
+        KB.ai.saveCfg({ baseURL: $('#ai-url').value.trim(), model: $('#ai-model').value.trim() });
+        KB.ai.setKey($('#ai-key').value.trim());
+        render();
+        toast('AI 设置已保存');
+        break;
+      case 'ai-test': {
+        const btn = target;
+        btn.disabled = true;
+        btn.textContent = '测试中…';
+        KB.ai
+          .send('只回两个字：在的', () => {})
+          .then((r) => {
+            btn.disabled = false;
+            btn.textContent = '测试连接';
+            toast(r.ok ? '连接正常' : r.error);
+            render();
+          });
+        break;
+      }
+      case 'remind-save':
+        KB.remind.setCfg({ enabled: true, time: $('#rm-time').value || '20:30', fired: '' });
+        render();
+        toast('提醒已开启');
+        break;
+      case 'remind-off':
+        KB.remind.setCfg({ enabled: false });
+        render();
+        toast('提醒已关闭');
+        break;
+      case 'remind-perm':
+        KB.remind.ask().then((p) => {
+          render();
+          toast(p === 'granted' ? '系统通知已允许' : '没拿到通知权限，页面内仍会提示');
+        });
+        break;
+      case 'remind-test':
+        KB.remind.test();
+        break;
       default:
         break;
+    }
+  });
+
+  /* 聊天输入框：保留草稿、回车发送 */
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'ai-input') aiDraft = e.target.value;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.target && e.target.id === 'ai-input' && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      aiDraft = e.target.value;
+      aiSend();
     }
   });
 
@@ -908,10 +1130,16 @@
   };
 
   /* ---------- 启动 ---------- */
+  KB.reRender = render;
+  KB.pushReminder = (text) => {
+    banner = text;
+    render();
+  };
+
   function boot() {
     const q = new URLSearchParams(location.search);
     if (q.get('c') === '1') document.body.classList.add('compact');
-    if (['plan', 'log', 'settings'].indexOf(q.get('tab')) >= 0) route = q.get('tab');
+    if (['plan', 'log', 'settings', 'ai'].indexOf(q.get('tab')) >= 0) route = q.get('tab');
     render();
     setInterval(tick, 1000);
     // 有静默变更（例如从 gist 拉取）时刷新
