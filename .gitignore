@@ -1,0 +1,4 @@
+# 本地数据（不影响仓库）
+*.local.json
+.DS_Store
+Thumbs.db
