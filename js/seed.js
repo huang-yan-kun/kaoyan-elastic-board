@@ -6,8 +6,14 @@
       name: '本学期末',
       start: '2026-09-01',
       end: '2027-01-15',
+      deadline: '2026-12-31',
       status: 'active',
       headline: '高数一轮收尾',
+      metrics: [
+        { key: 'lin', label: '李林 880 基础篇（高数）', done: 0, total: 12, unit: '章' },
+        { key: 'ex', label: '20 节例题独立重做', done: 0, total: 20, unit: '节' },
+        { key: 'c21', label: '21—24 节看课 + 配题', done: 0, total: 4, unit: '节' }
+      ],
       bullets: [
         '20 节例题独立重做',
         '21—24 节看完 + 配题',
@@ -15,7 +21,7 @@
         '错题能归因'
       ],
       subjects: ['math.gs'],
-      note: ''
+      note: '期末大作业与考试周不排学习，量前置到 12 月'
     },
     {
       id: 's2',
@@ -79,24 +85,24 @@
     { subject: 'eng', text: '每天 30—40 分钟滚动 + 每周 2—3 篇真题精读' }
   ];
 
-  // 一周排布：核心 3 天、轻量 1 天、缓冲 2 天、休息 1 天
-  const WEEK_PATTERN = ['core', 'light', 'buffer', 'core', 'rest', 'core', 'buffer'];
+  // 一周排布：期末前加密到 4 个核心日（一/三/五/六），周日留缓冲用来排下周
+  const WEEK_PATTERN = ['core', 'light', 'core', 'rest', 'core', 'core', 'buffer'];
 
   const TASK_TEMPLATES = {
     core: [
       {
         subject: 'math.gs',
-        material: '880 基础篇 · 极限计算',
-        quantity: '5—8 道',
-        timebox: 30,
-        acceptance: '超时看答案 → 标记 → 遮答案重做',
+        material: '李林 880 基础篇 · 一章',
+        quantity: '12—15 道',
+        timebox: 60,
+        acceptance: '错题遮答案重做一遍，能说出错因',
         kind: 'solo'
       },
       {
         subject: 'math.gs',
         material: '20 节例题独立重做',
-        quantity: '3 小节',
-        timebox: 40,
+        quantity: '3 节',
+        timebox: 50,
         acceptance: '不看答案写出完整过程',
         kind: 'solo'
       }
